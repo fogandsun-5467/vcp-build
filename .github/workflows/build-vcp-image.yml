@@ -89,7 +89,7 @@ jobs:
           sudo apt-get install -y ninja-build cmake || true
           sudo ln -sf "$(command -v python3)" /usr/bin/python || true
           # Skia 需要真正的 gn 可执行文件：直接编一个（约 1~2 分钟）
-          git clone --depth 1 https://gn.googlesource.com/gn /tmp/gn-src
+          git clone https://gn.googlesource.com/gn /tmp/gn-src
           cd /tmp/gn-src && python3 build/gen.py && ninja -C out
           echo "/tmp/gn-src/out" >> $GITHUB_PATH
           /tmp/gn-src/out/gn --version
@@ -151,7 +151,7 @@ jobs:
           export CC_x86_64_unknown_linux_musl="zig cc"
           export CXX_x86_64_unknown_linux_musl="zig c++"
           export AR_x86_64_unknown_linux_musl="zig ar"
-          export RUSTFLAGS="-C target-cpu=x86-64"
+          export RUSTFLAGS="-C target-cpu=x86-64 -C target-feature=-crt-static"
           cargo zigbuild --release --target x86_64-unknown-linux-musl
           mkdir -p skia-out
           cp target/x86_64-unknown-linux-musl/release/libcanvas.so skia-out/skia.linux-x64-musl.node
@@ -244,13 +244,13 @@ jobs:
           python3 ../kit/scripts/patch-triviumdb-musl.py .
           grep -c 'abi::' src/storage/quiver_io/alignment.rs
           rustup target add x86_64-unknown-linux-musl
-          export RUSTFLAGS="-C target-cpu=x86-64"
-          npm install --no-audit --no-fund
-          npx napi build --platform --no-js --release --features nodejs --target x86_64-unknown-linux-musl --zig
+          export RUSTFLAGS="-C target-cpu=x86-64 -C target-feature=-crt-static"
+          cargo zigbuild --release --features nodejs --target x86_64-unknown-linux-musl
           cd ..
           mkdir -p tri-out
-          if [ ! -f tri-src/triviumdb.linux-x64-musl.node ]; then echo "[FATAL] 未产出 addon"; ls -l tri-src/*.node tri-src/target/x86_64-unknown-linux-musl/release/ 2>&1 | head -20; exit 1; fi
-          cp tri-src/triviumdb.linux-x64-musl.node tri-out/triviumdb.linux-x64-musl.node
+          SO=tri-src/target/x86_64-unknown-linux-musl/release/libtriviumdb.so
+          if [ ! -f "$SO" ]; then echo "[FATAL] 未产出 cdylib"; ls -l tri-src/target/x86_64-unknown-linux-musl/release/ 2>&1 | head -20; exit 1; fi
+          cp "$SO" tri-out/triviumdb.linux-x64-musl.node
           echo "size=$(stat -c%s tri-out/triviumdb.linux-x64-musl.node)"
           objdump -d tri-out/triviumdb.linux-x64-musl.node | grep -c '%zmm' || true
 
