@@ -38,13 +38,16 @@ jobs:
       - name: 修补上游 Dockerfile（补拷 crates 目录）
         run: |
           cd src
-          if grep -q 'rust-vexus-lite/crates' Dockerfile; then
+          echo "--- 源码里的 crates 目录 ---"
+          ls rust-vexus-lite/crates || echo "缺失！"
+          if grep -q 'COPY rust-vexus-lite/crates' Dockerfile; then
             echo "上游已包含 crates COPY，无需修补"
           else
-            sed -i 's#^COPY rust-vexus-lite/src ./rust-vexus-lite/src$#COPY rust-vexus-lite/src ./rust-vexus-lite/src\nCOPY rust-vexus-lite/crates ./rust-vexus-lite/crates#' Dockerfile
+            sed -i '/rust-vexus-lite\/src .\/rust-vexus-lite\/src/a COPY rust-vexus-lite/crates ./rust-vexus-lite/crates' Dockerfile
             echo "已补入 crates COPY"
           fi
-          grep -n 'rust-vexus-lite' Dockerfile | head
+          echo "--- 修补后的相关行 ---"
+          tr -d '\r' < Dockerfile | grep -n 'rust-vexus-lite' | head -6
 
       - name: 构建镜像（用官方 Dockerfile）
         run: |
