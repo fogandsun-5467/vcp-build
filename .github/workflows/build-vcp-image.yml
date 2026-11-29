@@ -38,18 +38,13 @@ jobs:
       - name: 修补上游 Dockerfile（补拷 crates 目录）
         run: |
           cd src
-          grep -q 'rust-vexus-lite/crates' Dockerfile && echo "上游已包含 crates COPY，无需修补" || {
-            python3 - <<'PYEOF'
-              p='Dockerfile'; s=open(p,encoding='utf-8').read()
-              anchor='COPY rust-vexus-lite/src ./rust-vexus-lite/src'
-              add='COPY rust-vexus-lite/crates ./rust-vexus-lite/crates'
-              assert anchor in s, 'Dockerfile 结构与预期不一致'
-              s=s.replace(anchor, anchor+'\n'+add,1)
-              open(p,'w',encoding='utf-8').write(s)
-              print('已插入 crates COPY')
-            PYEOF
-          }
-          sed -n '55,66p' Dockerfile
+          if grep -q 'rust-vexus-lite/crates' Dockerfile; then
+            echo "上游已包含 crates COPY，无需修补"
+          else
+            sed -i 's#^COPY rust-vexus-lite/src ./rust-vexus-lite/src$#COPY rust-vexus-lite/src ./rust-vexus-lite/src\nCOPY rust-vexus-lite/crates ./rust-vexus-lite/crates#' Dockerfile
+            echo "已补入 crates COPY"
+          fi
+          grep -n 'rust-vexus-lite' Dockerfile | head
 
       - name: 构建镜像（用官方 Dockerfile）
         run: |
