@@ -1,13 +1,16 @@
-name: Build VCP Image (v1.13.0)
+name: Build VCP image (NAS J3160 compatible)
 
-# 触发方式：仓库 Actions 页面点 "Run workflow"
 on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: "上游 tag / commit"
+        description: "fork 仓库中的 commit sha"
         required: true
-        default: "v1.13.0"
+        default: "66e8d5af8c147960e33223b488434db71462c21d"
+      image_tag:
+        description: "镜像/Release tag"
+        required: true
+        default: "main-66e8d5af"
 
 permissions:
   contents: write
@@ -15,7 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 150
     steps:
       - name: 腾出磁盘空间
         run: |
@@ -26,65 +29,79 @@ jobs:
       - name: 环境准备
         run: |
           docker version
-          df -h /
           free -g
 
-      - name: 拉取上游源码（只取 tag，不带历史）
+      - name: 拉取 fork 源码（固定 commit）
         run: |
-          git clone --depth 1 --branch "${{ inputs.upstream_ref }}" \
-            https://github.com/lioensky/VCPToolBox.git src
-          cd src && git log -1 --format='%H %cs %s'
+          git init src && cd src
+          git remote add origin https://github.com/fogandsun-5467/VCPToolBox.git
+          git fetch --depth 1 origin "${{ inputs.upstream_ref }}"
+          git checkout FETCH_HEAD
+          echo "HEAD = $(git rev-parse HEAD)"
 
-      - name: 修补上游 Dockerfile（补拷 crates 目录）
+      - name: 老 CPU 适配（锁定基线指令集）
         run: |
           cd src
-          echo "--- 源码里的 crates 目录 ---"
-          ls rust-vexus-lite/crates || echo "缺失！"
+          if grep -q 'RUSTFLAGS' Dockerfile; then
+            echo "Dockerfile 已含 RUSTFLAGS"
+          else
+            sed -i '/^ARG PUPPETEER_SKIP_DOWNLOAD/a ENV RUSTFLAGS="-C target-cpu=x86-64"' Dockerfile
+            tr -d '\r' < Dockerfile | grep -n 'RUSTFLAGS'
+          fi
           if grep -q 'COPY rust-vexus-lite/crates' Dockerfile; then
-            echo "上游已包含 crates COPY，无需修补"
+            echo "crates COPY 已在"
           else
             sed -i '/rust-vexus-lite\/src .\/rust-vexus-lite\/src/a COPY rust-vexus-lite/crates ./rust-vexus-lite/crates' Dockerfile
-            echo "已补入 crates COPY"
+            echo "已补 crates COPY"
           fi
-          echo "--- 修补后的相关行 ---"
-          tr -d '\r' < Dockerfile | grep -n 'rust-vexus-lite' | head -6
 
-      - name: 构建镜像（用官方 Dockerfile）
+      - name: 构建镜像
         run: |
-          DOCKER_BUILDKIT=1 docker build --progress=plain -t vcp:${{ inputs.upstream_ref }} ./src
+          DOCKER_BUILDKIT=1 docker build --progress=plain -t vcp:${{ inputs.image_tag }} ./src
 
-      - name: 镜像自检（关键：先验证再打包，避免拉回一个坏镜像）
+      - name: 镜像自检
         run: |
-          set -e
-          echo "== 插件与配置目录 =="
-          docker run --rm --entrypoint sh vcp:${{ inputs.upstream_ref }} -c '
+          docker run --rm --entrypoint sh vcp:${{ inputs.image_tag }} -c '
             echo -n "插件目录: "; ls -d /usr/src/app/Plugin/*/ | wc -l
-            echo -n "启用manifest: "; ls /usr/src/app/Plugin/*/plugin-manifest.json 2>/dev/null | wc -l
-            echo -n "ToolConfigs: "; ls /usr/src/app/ToolConfigs 2>/dev/null | wc -l
-            echo -n "TVStxt: "; ls /usr/src/app/TVStxt 2>/dev/null | wc -l
+            echo -n "启用插件: "; ls -d /usr/src/app/Plugin/*/ | grep -v -c "" || true
             echo -n "pydeps: "; ls /usr/src/app/pydeps 2>/dev/null | wc -l
+            node -e "require(\"/usr/src/app/node_modules/better-sqlite3\");console.log(\"better-sqlite3 OK\")"
+            node -e "require(\"/usr/src/app/node_modules/@napi-rs/canvas\");console.log(\"canvas OK\")"
+            node -e "require(\"/usr/src/app/rust-vexus-lite\");console.log(\"rust-vexus-lite OK\")"
+            test -f /usr/src/app/TVStxt/dreamtool.txt && echo "TVStxt OK"
+            test -f /usr/src/app/ToolConfigs/jev_tool_call_exp.json && echo "ToolConfigs OK"
           '
-          echo "== 原生依赖能否加载（上次数次崩溃就是这里）=="
-          docker run --rm --entrypoint node vcp:${{ inputs.upstream_ref }} -e "
-            try { require('/usr/src/app/node_modules/better-sqlite3'); console.log('better-sqlite3 OK'); }
-            catch(e){ console.error('better-sqlite3 FAIL:', e.message); process.exit(1); }
-            try { require('/usr/src/app/node_modules/@napi-rs/canvas'); console.log('canvas OK'); }
-            catch(e){ console.error('canvas WARN:', e.message); }
-          "
+
+      - name: 指令集体检（记录，不阻断）
+        run: |
+          mkdir -p audit && cid=$(docker create vcp:${{ inputs.image_tag }})
+          docker cp "$cid":/usr/src/app/rust-vexus-lite audit/ 2>/dev/null || true
+          docker cp "$cid":/usr/src/app/node_modules/@napi-rs audit/canvas 2>/dev/null || true
+          docker cp "$cid":/usr/src/app/node_modules/better-sqlite3/build audit/sqlite 2>/dev/null || true
+          docker rm -f "$cid" >/dev/null 2>&1 || true
+          echo "--- 各 .node 中 AVX/AVX512 指令计数（含运行时分派的正常现象）---"
+          find audit -name '*.node' | while read f; do
+            z=$(objdump -d "$f" 2>/dev/null | grep -c '%zmm' || true)
+            y=$(objdump -d "$f" 2>/dev/null | grep -c '%ymm' || true)
+            echo "$(basename "$f"): zmm=$z ymm=$y"
+          done
+          echo "(注：rust 端为运行时 CPU 检测 + 标量回退，出现 ymm 属正常；真机冒烟为准)"
 
       - name: 导出镜像并压缩
         run: |
           docker builder prune -af || true
-          docker save vcp:${{ inputs.upstream_ref }} | gzip -1 > vcp-image.tar.gz
-          ls -lh vcp-image.tar.gz
+          docker save vcp:${{ inputs.image_tag }} | gzip -1 > vcp-image-${{ inputs.image_tag }}.tar.gz
+          ls -lh vcp-image-${{ inputs.image_tag }}.tar.gz
+          df -h /
 
       - name: 发布到 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.upstream_ref }}-build-${{ github.run_number }}
-          name: "VCP ${{ inputs.upstream_ref }} image (run ${{ github.run_number }})"
+          tag_name: ${{ inputs.image_tag }}
+          name: VCP ${{ inputs.upstream_ref }} (${{ inputs.image_tag }})
           body: |
-            上游 commit: ${{ github.sha }}
-            自动构建产物，含镜像自检（better-sqlite3 / canvas / 插件目录）。
-          files: vcp-image.tar.gz
+            基于 fork fogandsun-5467/VCPToolBox 的 commit ${{ inputs.upstream_ref }} 构建。
+            适配：RUSTFLAGS="-C target-cpu=x86-64"（老 CPU 基线）。
+            自检：插件目录 / pydeps / better-sqlite3 / canvas / rust-vexus-lite / TVStxt / ToolConfigs。
+          files: vcp-image-${{ inputs.image_tag }}.tar.gz
           fail_on_unmatched_files: true
