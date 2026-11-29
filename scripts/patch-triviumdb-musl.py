@@ -34,7 +34,7 @@ mod abi {
     }
 
     #[repr(C)]
-    #[derive(Default, Clone, Copy)]
+    #[derive(Clone, Copy)]
     pub struct statx {
         pub stx_mask: u32,
         pub stx_blksize: u32,
@@ -94,7 +94,7 @@ REPLACEMENTS = [
     ("libc::statx", "abi::statx"),
     ("libc::STATX_DIOALIGN", "abi::STATX_DIOALIGN"),
     ("libc::STATX_BASIC_STATS", "abi::STATX_BASIC_STATS"),
-    ("libc::XFS_SUPER_MAGIC", "abi::XFS_SUPER_MAGIC"),
+    ("fs.f_type != libc::XFS_SUPER_MAGIC", "(fs.f_type as u64) != (abi::XFS_SUPER_MAGIC as u64)"),
 ]
 
 

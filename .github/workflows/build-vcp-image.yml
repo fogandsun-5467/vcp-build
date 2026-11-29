@@ -86,8 +86,11 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build
+          sudo apt-get install -y ninja-build cmake || true
+          sudo apt-get install -y generate-ninja || echo "[warn] 无 generate-ninja，改用 depot_tools 的 gn"
           sudo ln -sf "$(command -v python3)" /usr/bin/python || true
+          echo "$PWD/depot_tools" >> $GITHUB_PATH
+          gn --version || true
           node --version && python3 --version && zig version
 
       - name: 打基线指令集补丁（改 build-skia.js）
@@ -127,6 +130,7 @@ jobs:
         env:
           PYTHONHTTPSVERIFY: "0"
           SKIP_SYNC_SK_DEPS: "0"
+          GN_EXE: gn
         run: |
           node ./scripts/build-skia.js --target=x86_64-unknown-linux-musl
           ls -lh skia/out/Static/libskia.a
@@ -236,7 +240,9 @@ jobs:
           cargo zigbuild --release --features nodejs --target x86_64-unknown-linux-musl
           cd ..
           mkdir -p tri-out
-          cp tri-src/target/x86_64-unknown-linux-musl/release/libtriviumdb.so tri-out/triviumdb.linux-x64-musl.node
+          SO=tri-src/target/x86_64-unknown-linux-musl/release/libtriviumdb.so
+          if [ ! -f "$SO" ]; then echo "[FATAL] 未产出 cdylib"; ls -l tri-src/target/x86_64-unknown-linux-musl/release/ | head -20; exit 1; fi
+          cp "$SO" tri-out/triviumdb.linux-x64-musl.node
           echo "size=$(stat -c%s tri-out/triviumdb.linux-x64-musl.node)"
           objdump -d tri-out/triviumdb.linux-x64-musl.node | grep -c '%zmm' || true
 
