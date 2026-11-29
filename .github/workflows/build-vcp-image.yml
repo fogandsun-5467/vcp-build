@@ -131,6 +131,16 @@ jobs:
 
           p.write_text(s)
 
+          # napi_add_finalizer 在 napi-sys 里由 napi5 feature 门控；canvas 只开了 napi4，
+          # 最新 napi 的 web_stream 实现会引用它 → 补 napi5（只是放开更全的 N-API API，不改行为）
+          c = pathlib.Path('Cargo.toml')
+          cs = c.read_text()
+          f_old = 'features = ["napi4", "web_stream", "serde-json"]'
+          f_new = 'features = ["napi4", "napi5", "web_stream", "serde-json"]'
+          if f_old not in cs:
+              sys.exit('[FATAL] Cargo.toml 未找到 napi features 行')
+          c.write_text(cs.replace(f_old, f_new, 1))
+
           # zig cc 不认 -march=skylake-avx512 这种 CPU 名，改写成等价特性集合。
           # 语义完全相同：SKX 支持 F/CD/BW/DQ/VL/IFMA，ABI 需要 evex512。
           g = pathlib.Path('skia/BUILD.gn')
@@ -185,8 +195,38 @@ jobs:
         run: |
           set -e
           rustup target add x86_64-unknown-linux-musl
-          export CC_x86_64_unknown_linux_musl="zig cc"
-          export CXX_x86_64_unknown_linux_musl="zig c++"
+
+          # cc-rs 会传 rust 三元组 --target=x86_64-unknown-linux-musl，zig 只认 x86_64-linux-musl，
+          # 包一层做等价转换（不是绕开编译，只是换个 zig 认识的写法）
+          cat > /tmp/zigcc <<'ZEOF'
+          #!/usr/bin/env bash
+          args=()
+          for a in "$@"; do
+            if [ "$a" = "--target=x86_64-unknown-linux-musl" ]; then
+              args+=("--target=x86_64-linux-musl")
+            else
+              args+=("$a")
+            fi
+          done
+          exec zig cc "${args[@]}"
+          ZEOF
+          cat > /tmp/zigcxx <<'ZEOF'
+          #!/usr/bin/env bash
+          args=()
+          for a in "$@"; do
+            if [ "$a" = "--target=x86_64-unknown-linux-musl" ]; then
+              args+=("--target=x86_64-linux-musl")
+            else
+              args+=("$a")
+            fi
+          done
+          exec zig c++ "${args[@]}"
+          ZEOF
+          chmod +x /tmp/zigcc /tmp/zigcxx
+          /tmp/zigcc -E -x c /dev/null >/dev/null && echo "[ok] zigcc 包装器可用"
+
+          export CC_x86_64_unknown_linux_musl=/tmp/zigcc
+          export CXX_x86_64_unknown_linux_musl=/tmp/zigcxx
           export AR_x86_64_unknown_linux_musl="zig ar"
           export RUSTFLAGS="-C target-cpu=x86-64 -C target-feature=-crt-static"
           cargo zigbuild --release --target x86_64-unknown-linux-musl
