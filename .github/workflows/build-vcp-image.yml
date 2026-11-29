@@ -119,18 +119,18 @@ jobs:
           # 靠运行时 cpuid 分派的正常设计，全局禁用会让它们编不过（实测报
           # __builtin_ia32_gatherd_d256 needs target feature avx2）。
           old = '"-march=sandybridge", "-mevex512"'
-          new = '"-ffp-contract=off"'
+          new = '"-mevex512"'
           if old not in s:
               sys.exit('[FATAL] 未找到 musl x64 分支的 -march=sandybridge')
           s = s.replace(old, new, 1)
 
           # 断言：已经不存在任何把默认目标抬高的 -march，也没有全局 -mno-avx*
-          for bad in ('sandybridge', '-mevex512', '-mno-avx'):
+          for bad in ('sandybridge', '-mno-avx'):
               if bad in s:
                   sys.exit('[FATAL] 残留 %s' % bad)
 
           p.write_text(s)
-          print('[ok] musl 分支默认目标已回到基线，且未触碰 hsw/skx 的按文件特性')
+          print('[ok] 默认目标回基线；-mevex512 保留给 skcms skx 模块做 ABI 开关')
           PY
           sed -n '184,196p' scripts/build-skia.js
 
