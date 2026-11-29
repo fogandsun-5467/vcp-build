@@ -149,7 +149,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         env:
           PYTHONHTTPSVERIFY: "0"
-          SKIP_SYNC_SK_DEPS: "0"
+          SKIP_SYNC_SK_DEPS: "false"
           GN_EXE: gn
         run: |
           node ./scripts/build-skia.js --target=x86_64-unknown-linux-musl
