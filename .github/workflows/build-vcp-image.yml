@@ -115,9 +115,8 @@ jobs:
           s = p.read_text()
 
           old = '"-march=sandybridge", "-mevex512"'
-          # 只保留 clang/zig cc 一定认识的标准基线标志；-march=x86-64 本身已排除 AVX
-          new = ('"-march=x86-64", '
-                 '"-mno-avx", "-mno-avx2", "-mno-avx512f", "-mno-avx512vl", '
+          # 不写 -march：clang 默认目标即 x86-64 基线（SSE2），只显式关掉 AVX 家族
+          new = ('"-mno-avx", "-mno-avx2", "-mno-avx512f", "-mno-avx512vl", '
                  '"-mno-avx512bw", "-mno-avx512dq"')
           if old not in s:
               sys.exit('[FATAL] 未找到 musl x64 分支的 -march=sandybridge')
@@ -125,12 +124,12 @@ jobs:
 
           c_old = 'ExtraCflags = `"--target=x86_64-linux-musl", "-fPIC"`'
           c_new = ('ExtraCflags = `"--target=x86_64-linux-musl", "-fPIC", '
-                   '"-march=x86-64", "-mno-avx", "-mno-avx2", "-mno-avx512f"`')
+                   '"-mno-avx", "-mno-avx2", "-mno-avx512f"`')
           if c_old in s:
               s = s.replace(c_old, c_new, 1)
 
           asm_old = """ExtraAsmFlags = '"--target=x86_64-linux-musl"'"""
-          asm_new = """ExtraAsmFlags = '"--target=x86_64-linux-musl", "-march=x86-64"'"""
+          asm_new = """ExtraAsmFlags = '"--target=x86_64-linux-musl"'"""
           if asm_old in s:
               s = s.replace(asm_old, asm_new, 1)
 
