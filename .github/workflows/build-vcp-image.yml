@@ -17,6 +17,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
+      - name: 腾出磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo docker image prune -af || true
+          df -h /
+
       - name: 环境准备
         run: |
           docker version
@@ -29,9 +35,25 @@ jobs:
             https://github.com/lioensky/VCPToolBox.git src
           cd src && git log -1 --format='%H %cs %s'
 
+      - name: 修补上游 Dockerfile（补拷 crates 目录）
+        run: |
+          cd src
+          grep -q 'rust-vexus-lite/crates' Dockerfile && echo "上游已包含 crates COPY，无需修补" || {
+            python3 - <<'PYEOF'
+              p='Dockerfile'; s=open(p,encoding='utf-8').read()
+              anchor='COPY rust-vexus-lite/src ./rust-vexus-lite/src'
+              add='COPY rust-vexus-lite/crates ./rust-vexus-lite/crates'
+              assert anchor in s, 'Dockerfile 结构与预期不一致'
+              s=s.replace(anchor, anchor+'\n'+add,1)
+              open(p,'w',encoding='utf-8').write(s)
+              print('已插入 crates COPY')
+            PYEOF
+          }
+          sed -n '55,66p' Dockerfile
+
       - name: 构建镜像（用官方 Dockerfile）
         run: |
-          docker build -t vcp:${{ inputs.upstream_ref }} ./src
+          DOCKER_BUILDKIT=1 docker build --progress=plain -t vcp:${{ inputs.upstream_ref }} ./src
 
       - name: 镜像自检（关键：先验证再打包，避免拉回一个坏镜像）
         run: |
