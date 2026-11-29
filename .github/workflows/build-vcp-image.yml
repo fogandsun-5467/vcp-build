@@ -1,0 +1,70 @@
+name: Build VCP Image (v1.13.0)
+
+# 触发方式：仓库 Actions 页面点 "Run workflow"
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "上游 tag / commit"
+        required: true
+        default: "v1.13.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: 环境准备
+        run: |
+          docker version
+          df -h /
+          free -g
+
+      - name: 拉取上游源码（只取 tag，不带历史）
+        run: |
+          git clone --depth 1 --branch "${{ inputs.upstream_ref }}" \
+            https://github.com/lioensky/VCPToolBox.git src
+          cd src && git log -1 --format='%H %cs %s'
+
+      - name: 构建镜像（用官方 Dockerfile）
+        run: |
+          docker build -t vcp:${{ inputs.upstream_ref }} ./src
+
+      - name: 镜像自检（关键：先验证再打包，避免拉回一个坏镜像）
+        run: |
+          set -e
+          echo "== 插件与配置目录 =="
+          docker run --rm --entrypoint sh vcp:${{ inputs.upstream_ref }} -c '
+            echo -n "插件目录: "; ls -d /usr/src/app/Plugin/*/ | wc -l
+            echo -n "启用manifest: "; ls /usr/src/app/Plugin/*/plugin-manifest.json 2>/dev/null | wc -l
+            echo -n "ToolConfigs: "; ls /usr/src/app/ToolConfigs 2>/dev/null | wc -l
+            echo -n "TVStxt: "; ls /usr/src/app/TVStxt 2>/dev/null | wc -l
+            echo -n "pydeps: "; ls /usr/src/app/pydeps 2>/dev/null | wc -l
+          '
+          echo "== 原生依赖能否加载（上次数次崩溃就是这里）=="
+          docker run --rm --entrypoint node vcp:${{ inputs.upstream_ref }} -e "
+            try { require('/usr/src/app/node_modules/better-sqlite3'); console.log('better-sqlite3 OK'); }
+            catch(e){ console.error('better-sqlite3 FAIL:', e.message); process.exit(1); }
+            try { require('/usr/src/app/node_modules/@napi-rs/canvas'); console.log('canvas OK'); }
+            catch(e){ console.error('canvas WARN:', e.message); }
+          "
+
+      - name: 导出镜像并压缩
+        run: |
+          docker builder prune -af || true
+          docker save vcp:${{ inputs.upstream_ref }} | gzip -1 > vcp-image.tar.gz
+          ls -lh vcp-image.tar.gz
+
+      - name: 发布到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.upstream_ref }}-build-${{ github.run_number }}
+          name: "VCP ${{ inputs.upstream_ref }} image (run ${{ github.run_number }})"
+          body: |
+            上游 commit: ${{ github.sha }}
+            自动构建产物，含镜像自检（better-sqlite3 / canvas / 插件目录）。
+          files: vcp-image.tar.gz
+          fail_on_unmatched_files: true
