@@ -114,29 +114,25 @@ jobs:
           p = pathlib.Path('scripts/build-skia.js')
           s = p.read_text()
 
+          # 只做一件事：把 musl x64 的默认目标从 sandybridge/AVX512 降回 clang 默认基线。
+          # 绝不能加全局 -mno-avx*：skcms 的 hsw/skx 模块是"自带 -mavx2/-mavx512f"编译、
+          # 靠运行时 cpuid 分派的正常设计，全局禁用会让它们编不过（实测报
+          # __builtin_ia32_gatherd_d256 needs target feature avx2）。
           old = '"-march=sandybridge", "-mevex512"'
-          # 不写 -march：clang 默认目标即 x86-64 基线（SSE2），只显式关掉 AVX 家族
-          new = ('"-mno-avx", "-mno-avx2", "-mno-avx512f", "-mno-avx512vl", '
-                 '"-mno-avx512bw", "-mno-avx512dq"')
+          new = '"-ffp-contract=off"'
           if old not in s:
               sys.exit('[FATAL] 未找到 musl x64 分支的 -march=sandybridge')
           s = s.replace(old, new, 1)
 
-          c_old = 'ExtraCflags = `"--target=x86_64-linux-musl", "-fPIC"`'
-          c_new = ('ExtraCflags = `"--target=x86_64-linux-musl", "-fPIC", '
-                   '"-mno-avx", "-mno-avx2", "-mno-avx512f"`')
-          if c_old in s:
-              s = s.replace(c_old, c_new, 1)
-
-          asm_old = """ExtraAsmFlags = '"--target=x86_64-linux-musl"'"""
-          asm_new = """ExtraAsmFlags = '"--target=x86_64-linux-musl"'"""
-          if asm_old in s:
-              s = s.replace(asm_old, asm_new, 1)
+          # 断言：已经不存在任何把默认目标抬高的 -march，也没有全局 -mno-avx*
+          for bad in ('sandybridge', '-mevex512', '-mno-avx'):
+              if bad in s:
+                  sys.exit('[FATAL] 残留 %s' % bad)
 
           p.write_text(s)
-          print('[ok] build-skia.js 已改为基线指令集')
+          print('[ok] musl 分支默认目标已回到基线，且未触碰 hsw/skx 的按文件特性')
           PY
-          grep -n 'x86-64' scripts/build-skia.js | head -5
+          sed -n '184,196p' scripts/build-skia.js
 
       - name: 预检 gn
         if: steps.cache.outputs.cache-hit != 'true'
