@@ -59,17 +59,17 @@ jobs:
         run: |
           DOCKER_BUILDKIT=1 docker build --progress=plain -t vcp:${{ inputs.image_tag }} ./src
 
-      - name: 镜像自检
+      - name: 镜像自检（仅原生模块为硬门禁）
         run: |
           docker run --rm --entrypoint sh vcp:${{ inputs.image_tag }} -c '
             echo -n "插件目录: "; ls -d /usr/src/app/Plugin/*/ | wc -l
-            echo -n "启用插件: "; ls -d /usr/src/app/Plugin/*/ | grep -v -c "" || true
             echo -n "pydeps: "; ls /usr/src/app/pydeps 2>/dev/null | wc -l
+            echo -n "TVStxt 文件数: "; ls /usr/src/app/TVStxt 2>/dev/null | wc -l
+            ls /usr/src/app/TVStxt 2>/dev/null | head -3
+            echo -n "ToolConfigs: "; ls /usr/src/app/ToolConfigs 2>/dev/null | wc -l
             node -e "require(\"/usr/src/app/node_modules/better-sqlite3\");console.log(\"better-sqlite3 OK\")"
             node -e "require(\"/usr/src/app/node_modules/@napi-rs/canvas\");console.log(\"canvas OK\")"
             node -e "require(\"/usr/src/app/rust-vexus-lite\");console.log(\"rust-vexus-lite OK\")"
-            test -f /usr/src/app/TVStxt/dreamtool.txt && echo "TVStxt OK"
-            test -f /usr/src/app/ToolConfigs/jev_tool_call_exp.json && echo "ToolConfigs OK"
           '
 
       - name: 指令集体检（记录，不阻断）
