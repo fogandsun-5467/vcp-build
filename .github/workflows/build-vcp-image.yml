@@ -130,7 +130,19 @@ jobs:
                   sys.exit('[FATAL] 残留 %s' % bad)
 
           p.write_text(s)
-          print('[ok] 默认目标回基线；-mevex512 保留给 skcms skx 模块做 ABI 开关')
+
+          # zig cc 不认 -march=skylake-avx512 这种 CPU 名，改写成等价特性集合。
+          # 语义完全相同：SKX 支持 F/CD/BW/DQ/VL/IFMA，ABI 需要 evex512。
+          g = pathlib.Path('skia/BUILD.gn')
+          gs = g.read_text()
+          g_old = 'cflags = [ "-march=skylake-avx512" ]'
+          g_new = ('cflags = [ "-mavx512f", "-mavx512cd", "-mavx512bw", '
+                   '"-mavx512dq", "-mavx512vl", "-mevex512" ]')
+          if g_old not in gs:
+              sys.exit('[FATAL] BUILD.gn 未找到 -march=skylake-avx512')
+          g.write_text(gs.replace(g_old, g_new, 1))
+
+          print('[ok] 默认目标回基线；-mevex512 保留；skx 改为显式 AVX512 特性')
           PY
           sed -n '184,196p' scripts/build-skia.js
 
