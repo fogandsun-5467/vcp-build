@@ -115,16 +115,17 @@ jobs:
           s = p.read_text()
 
           old = '"-march=sandybridge", "-mevex512"'
-          new = ('"-march=x86-64", "-mtune=generic", '
+          # 只保留 clang/zig cc 一定认识的标准基线标志；-march=x86-64 本身已排除 AVX
+          new = ('"-march=x86-64", '
                  '"-mno-avx", "-mno-avx2", "-mno-avx512f", "-mno-avx512vl", '
-                 '"-mno-avx512bw", "-mno-avx512dq", "-mno-evex512", "-mno-fma"')
+                 '"-mno-avx512bw", "-mno-avx512dq"')
           if old not in s:
               sys.exit('[FATAL] 未找到 musl x64 分支的 -march=sandybridge')
           s = s.replace(old, new, 1)
 
           c_old = 'ExtraCflags = `"--target=x86_64-linux-musl", "-fPIC"`'
           c_new = ('ExtraCflags = `"--target=x86_64-linux-musl", "-fPIC", '
-                   '"-march=x86-64", "-mtune=generic", "-mno-avx", "-mno-avx2", "-mno-avx512f"`')
+                   '"-march=x86-64", "-mno-avx", "-mno-avx2", "-mno-avx512f"`')
           if c_old in s:
               s = s.replace(c_old, c_new, 1)
 
