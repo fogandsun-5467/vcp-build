@@ -62,6 +62,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           node-version: 22
+          package-manager-cache: false
 
       - uses: actions/setup-python@v6
         if: steps.cache.outputs.cache-hit != 'true'
@@ -198,12 +199,19 @@ jobs:
           path: tri-out/triviumdb.linux-x64-musl.node
           key: triviumdb-musl-v0.9.3-v1-${{ inputs.force_rebuild_native }}
 
+      - name: 检出本仓库（拿到补丁脚本）
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v5
+        with:
+          path: kit
+
       - name: 检出 TriviumDB（v0.9.3，对应 npm 上的 0.9.3）
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v5
         with:
           repository: Astrmira/TriviumDB
           ref: v0.9.3
+          path: tri-src
           fetch-depth: 1
 
       - uses: mlugg/setup-zig@v2
@@ -220,11 +228,15 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -e
+          cd tri-src
+          python3 ../kit/scripts/patch-triviumdb-musl.py .
+          grep -c 'abi::' src/storage/quiver_io/alignment.rs
           rustup target add x86_64-unknown-linux-musl
           export RUSTFLAGS="-C target-cpu=x86-64"
           cargo zigbuild --release --features nodejs --target x86_64-unknown-linux-musl
+          cd ..
           mkdir -p tri-out
-          cp target/x86_64-unknown-linux-musl/release/libtriviumdb.so tri-out/triviumdb.linux-x64-musl.node
+          cp tri-src/target/x86_64-unknown-linux-musl/release/libtriviumdb.so tri-out/triviumdb.linux-x64-musl.node
           echo "size=$(stat -c%s tri-out/triviumdb.linux-x64-musl.node)"
           objdump -d tri-out/triviumdb.linux-x64-musl.node | grep -c '%zmm' || true
 
