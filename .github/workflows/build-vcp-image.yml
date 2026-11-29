@@ -145,13 +145,30 @@ jobs:
           gn --version
           file "$(command -v gn)"
 
-      - name: 同步 Skia 依赖并编译 Skia
+      - name: 同步 Skia 三方依赖（含 fetch-gn，走 chrome-infra）
         if: steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 40
         env:
           PYTHONHTTPSVERIFY: "0"
-          SKIP_SYNC_SK_DEPS: "false"
-          GN_EXE: gn
+          GIT_SYNC_DEPS_SKIP_EMSDK: "1"
         run: |
+          set -e
+          cd skia
+          python3 ./tools/git-sync-deps
+          test -f third_party/externals/freetype/src/autofit/autofit.c
+          test -f third_party/externals/harfbuzz/src/harfbuzz.cc
+          test -x bin/gn
+          bin/gn --version
+          echo "externals 目录数: $(ls third_party/externals | wc -l)"
+
+      - name: 编译 Skia（musl x64，基线指令集）
+        if: steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 300
+        env:
+          PYTHONHTTPSVERIFY: "0"
+          SKIP_SYNC_SK_DEPS: "0"
+        run: |
+          set -e
           node ./scripts/build-skia.js --target=x86_64-unknown-linux-musl
           ls -lh skia/out/Static/libskia.a
 
