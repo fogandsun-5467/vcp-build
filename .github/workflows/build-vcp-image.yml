@@ -86,13 +86,24 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build cmake || true
+          sudo apt-get install -y ninja-build cmake unzip || true
           sudo ln -sf "$(command -v python3)" /usr/bin/python || true
-          # Skia 需要真正的 gn 可执行文件：直接编一个（约 1~2 分钟）
-          git clone https://gn.googlesource.com/gn /tmp/gn-src
-          cd /tmp/gn-src && python3 build/gen.py && ninja -C out
-          echo "/tmp/gn-src/out" >> $GITHUB_PATH
-          /tmp/gn-src/out/gn --version
+
+          # Skia 需要一个真正可执行的 gn。取 Google 官方预编译包（cipd dl 直链），
+          # 失败再走加速前缀。不走源码编 gn：官方 gen.py 依赖 cipd 自身。
+          mkdir -p /tmp/gnbin
+          ok=0
+          for prefix in "" "https://ghproxy.net/"; do
+            url="${prefix}https://chrome-infra-packages.appspot.com/dl/gn/gn/linux-amd64/+/latest"
+            echo "try: $url"
+            if curl -sSL --retry 3 -m 180 "$url" -o /tmp/gn.zip && unzip -o -q /tmp/gn.zip -d /tmp/gnbin && [ -f /tmp/gnbin/gn ]; then ok=1; break; fi
+          done
+          [ "$ok" = "1" ] || { echo "[FATAL] 无法获取预编译 gn"; exit 1; }
+          chmod +x /tmp/gnbin/gn
+          echo "/tmp/gnbin" >> $GITHUB_PATH
+          export PATH="/tmp/gnbin:$PATH"
+          file /tmp/gnbin/gn; /tmp/gnbin/gn --version
+          cp /tmp/gnbin/gn bin/gn 2>/dev/null || true
           node --version && python3 --version && zig version
 
       - name: 打基线指令集补丁（改 build-skia.js）
@@ -132,6 +143,7 @@ jobs:
         run: |
           command -v gn
           gn --version
+          file "$(command -v gn)"
 
       - name: 同步 Skia 依赖并编译 Skia
         if: steps.cache.outputs.cache-hit != 'true'
