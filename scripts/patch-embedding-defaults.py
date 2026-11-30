@@ -58,20 +58,59 @@ RULES = [
         "process.env.TDB_KNOWLEDGE_ENABLED || 'false'",
         "process.env.TDB_KNOWLEDGE_ENABLED || 'true'",
     ),
-    # 独立脚本
+    # 独立脚本：模型与维度必须成对修改，避免 bge-m3 被配上 3072 维。
     (
         "scripts/diary-semantic-classifier.js",
         "process.env.WhitelistEmbeddingModel || 'google/gemini-embedding-001'",
         "process.env.WhitelistEmbeddingModel || 'bge-m3'",
     ),
     (
+        "scripts/diary-semantic-classifier.js",
+        "parseInt(process.env.VECTORDB_DIMENSION) || 3072",
+        "parseInt(process.env.VECTORDB_DIMENSION) || 1024",
+    ),
+    (
         "scripts/musicdiary-vector-bundle.js",
         "env.WhitelistEmbeddingModel || 'google/gemini-embedding-001'",
         "env.WhitelistEmbeddingModel || 'bge-m3'",
     ),
+    (
+        "scripts/musicdiary-vector-bundle.js",
+        "Number(env.VECTORDB_DIMENSION || 3072)",
+        "Number(env.VECTORDB_DIMENSION || 1024)",
+    ),
+    # 与主线共用嵌入模型的维护脚本：只改缺省值，不改变显式配置。
+    (
+        "scripts/rebuild_vector_indexes.js",
+        "parseInt(process.env.VECTORDB_DIMENSION) || 3072",
+        "parseInt(process.env.VECTORDB_DIMENSION) || 1024",
+    ),
+    (
+        "scripts/rebuild_tag_index_custom.js",
+        "parseInt(process.env.VECTORDB_DIMENSION) || 3072",
+        "parseInt(process.env.VECTORDB_DIMENSION) || 1024",
+    ),
+    (
+        "scripts/check_diary_vectors.js",
+        "parseInt(process.env.VECTORDB_DIMENSION, 10) || 3072",
+        "parseInt(process.env.VECTORDB_DIMENSION, 10) || 1024",
+    ),
+    (
+        "scripts/repair_database.js",
+        "parseInt(process.env.VECTORDB_DIMENSION) || 3072",
+        "parseInt(process.env.VECTORDB_DIMENSION) || 1024",
+    ),
 ]
 
-OPTIONAL_FILES = {"scripts/diary-semantic-classifier.js", "scripts/musicdiary-vector-bundle.js"}
+# 上游可能精简独立/维护脚本；文件缺失可以跳过，文件存在但锚点不符必须失败。
+OPTIONAL_FILES = {
+    "scripts/diary-semantic-classifier.js",
+    "scripts/musicdiary-vector-bundle.js",
+    "scripts/rebuild_vector_indexes.js",
+    "scripts/rebuild_tag_index_custom.js",
+    "scripts/check_diary_vectors.js",
+    "scripts/repair_database.js",
+}
 
 
 def main() -> int:

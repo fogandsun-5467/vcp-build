@@ -418,6 +418,8 @@ jobs:
         run: |
           python3 scripts/patch-embedding-defaults.py src
           echo '--- 校验 ---'
+          python3 scripts/patch-embedding-defaults.py src --check
+          node scripts/test-embedding-defaults.js src
           grep -n "VECTORDB_DIMENSION) || 1024" src/KnowledgeBaseManager.js
           grep -n "EMBEDDING_SEND_DIMENSIONS || 'false'" src/EmbeddingUtils.js
 
@@ -436,7 +438,13 @@ jobs:
 
       - name: 构建镜像
         run: |
-          DOCKER_BUILDKIT=1 docker build --progress=plain -t vcp:${{ inputs.image_tag }} ./src
+          DOCKER_BUILDKIT=1 docker build --progress=plain \
+            --label "org.opencontainers.image.source=https://github.com/fogandsun-5467/VCPToolBox" \
+            --label "org.opencontainers.image.revision=${{ steps.source.outputs.sha }}" \
+            --label "org.opencontainers.image.version=${{ inputs.image_tag }}" \
+            --label "cc.vcp.build.repository=${{ github.repository }}" \
+            --label "cc.vcp.build.revision=${{ github.sha }}" \
+            -t vcp:${{ inputs.image_tag }} ./src
 
       - name: 镜像自检（原生模块 + 配置目录为硬门禁）
         run: |
@@ -463,6 +471,9 @@ jobs:
             echo "embedding defaults OK"
             echo "known defects patched OK"
           '
+          test "$(docker inspect vcp:${{ inputs.image_tag }} --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "${{ steps.source.outputs.sha }}"
+          test "$(docker inspect vcp:${{ inputs.image_tag }} --format '{{ index .Config.Labels "cc.vcp.build.revision" }}')" = "${{ github.sha }}"
+          echo "OCI 上游与构建修订标签校验通过"
 
       - name: 指令集体检（记录，不阻断；真正的门禁在 NAS 实机）
         run: |
@@ -490,14 +501,22 @@ jobs:
           tag_name: ${{ inputs.image_tag }}
           name: VCP ${{ inputs.upstream_ref }} (${{ inputs.image_tag }})
           body: |
-            基于 fork fogandsun-5467/VCPToolBox 的 commit ${{ inputs.upstream_ref }} 构建。
+            基于 fork fogandsun-5467/VCPToolBox 构建。
+            - 上游输入：${{ inputs.upstream_ref }}
+            - 上游实际 commit：${{ steps.source.outputs.sha }}
+            - vcp-build commit：${{ github.sha }}
 
             老 CPU 适配：
-            - Skia（@napi-rs/canvas 0.1.80）源码重编，默认目标改为 x86-64 基线，禁用 AVX/AVX2/AVX512/FMA
+            - Skia（@napi-rs/canvas 0.1.80）源码重编，默认目标为 x86-64 基线；保留受 CPU 运行时检测保护的加速模块
             - triviumdb 0.9.3 自编 x86_64-unknown-linux-musl 产物
             - RUSTFLAGS="-C target-cpu=x86-64"
             - 补 COPY ToolConfigs / TVStxt
 
-            自检：插件目录 / pydeps / better-sqlite3 / canvas / triviumdb / rust-vexus-lite / TVStxt / ToolConfigs
+            配置与错误处理：
+            - 主线、独立脚本及维护脚本的零配置嵌入默认统一为 bge-m3 / 1024 / 不发送 dimensions
+            - 显式环境变量和 config.env 优先，不用 Dockerfile ENV 固化维度
+            - 固化 rag-params 缺失兜底与主/管理服务非法 JSON 的 400 JSON 响应
+
+            自检：配置覆盖回归 / OCI 修订标签 / 插件目录 / pydeps / better-sqlite3 / canvas / triviumdb / rust-vexus-lite / TVStxt / ToolConfigs
           files: vcp-image-${{ inputs.image_tag }}.tar.gz
           fail_on_unmatched_files: true
