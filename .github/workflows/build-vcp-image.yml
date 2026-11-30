@@ -447,6 +447,8 @@ jobs:
             node -e "require(\"/usr/src/app/rust-vexus-lite\");console.log(\"rust-vexus-lite OK\")"
             grep -q "VECTORDB_DIMENSION) || 1024" /usr/src/app/KnowledgeBaseManager.js || { echo "FAIL: 维度默认值未生效"; exit 1; }
             grep -qE "EMBEDDING_SEND_DIMENSIONS \|\| .false." /usr/src/app/EmbeddingUtils.js || { echo "FAIL: dimensions 默认值未生效"; exit 1; }
+            grep -q "bge-m3" /usr/src/app/EmbeddingUtils.js || { echo "FAIL: 嵌入模型兜底未生效"; exit 1; }
+            ! grep -q "gemini-embedding-001" /usr/src/app/KnowledgeBaseManager.js /usr/src/app/EmbeddingUtils.js /usr/src/app/TDBKnowledge.js || { echo "FAIL: 仍残留 gemini 默认模型"; exit 1; }
             ! env | grep -q VECTORDB_DIMENSION || { echo "FAIL: 维度被烘成 ENV，config.env 将失效"; exit 1; }
             echo "embedding defaults OK"
           '
