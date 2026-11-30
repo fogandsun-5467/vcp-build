@@ -52,3 +52,20 @@ VCPToolBox 镜像构建流水线（面向 NAS / 老 CPU，无 AVX）。
 - 四个原生模块可 `require`
 - 维度默认值为 1024、`EMBEDDING_SEND_DIMENSIONS` 默认 false
 - **负向断言**：镜像内不得存在 `VECTORDB_DIMENSION` 环境变量（防止有人改用 ENV 固化）
+
+## 已知缺陷修复（官方依据）
+
+构建期额外修两处与配置无关的缺陷：
+
+1. `GET /admin_api/rag-params` 在 `rag_params.json` 缺失时返回 500
+   - 官方依据：`docs/CONFIGURATION.md` 说明该文件「可选（有默认值）」；`routes/admin/rag.js` 内 `createJsonConfigRoutes` 已用 `readJsonFile(path, {})` 兜底；`KnowledgeBaseManager.loadRagParams` 缺文件时回退 `{ KnowledgeBaseManager: {} }`
+   - 修法：改用 `readJsonFile(ragParamsPath, { KnowledgeBaseManager: {} })`
+2. 请求体 JSON 解析失败返回 HTML
+   - 官方依据：`docs/API_ROUTES.md` §9.1 标准错误格式 `{error,message,details}`、§9.2 规定 400 为请求格式错误
+   - 修法：`server.js` / `adminServer.js` 各加 `entity.parse.failed` 中间件，返回 400 JSON
+
+明确不做的（无官方依据或属既有契约）：
+
+- `pm2 uptime` 返回启动时间戳：`API_ROUTES.md` 示例即时间戳，属既有契约，改动会破坏兼容
+- 插件加载失败状态：官方插件接口无状态字段、无 health 端点，属功能扩展
+- 登录页中文字体回退：官方未定义，收益低

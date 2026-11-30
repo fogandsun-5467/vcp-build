@@ -421,6 +421,13 @@ jobs:
           grep -n "VECTORDB_DIMENSION) || 1024" src/KnowledgeBaseManager.js
           grep -n "EMBEDDING_SEND_DIMENSIONS || 'false'" src/EmbeddingUtils.js
 
+      - name: 修复已知缺陷（rag-params 兜底 / JSON 错误格式）
+        run: |
+          python3 scripts/patch-known-defects.py src
+          echo '--- 校验 ---'
+          grep -n "KnowledgeBaseManager: {}" src/routes/admin/rag.js
+          grep -n "entity.parse.failed" src/server.js src/adminServer.js
+
       - name: 修复 tdb-migrator 的 musl 编译（新源码新增的路径）
         run: |
           cp scripts/patch-triviumdb-musl.py src/scripts/patch-triviumdb-musl.py
@@ -450,7 +457,11 @@ jobs:
             grep -q "bge-m3" /usr/src/app/EmbeddingUtils.js || { echo "FAIL: 嵌入模型兜底未生效"; exit 1; }
             ! grep -q "gemini-embedding-001" /usr/src/app/KnowledgeBaseManager.js /usr/src/app/EmbeddingUtils.js /usr/src/app/TDBKnowledge.js || { echo "FAIL: 仍残留 gemini 默认模型"; exit 1; }
             ! env | grep -q VECTORDB_DIMENSION || { echo "FAIL: 维度被烘成 ENV，config.env 将失效"; exit 1; }
+            grep -q "KnowledgeBaseManager: {}" /usr/src/app/routes/admin/rag.js || { echo "FAIL: rag-params 兜底未生效"; exit 1; }
+            grep -q "entity.parse.failed" /usr/src/app/server.js || { echo "FAIL: 主服务 JSON 错误中间件未生效"; exit 1; }
+            grep -q "entity.parse.failed" /usr/src/app/adminServer.js || { echo "FAIL: 管理进程 JSON 错误中间件未生效"; exit 1; }
             echo "embedding defaults OK"
+            echo "known defects patched OK"
           '
 
       - name: 指令集体检（记录，不阻断；真正的门禁在 NAS 实机）
