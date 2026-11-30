@@ -5,7 +5,7 @@
     config.env 或容器 ENV 一旦提供同名变量，仍以环境变量为准。
 
 用法：
-    python3 patch-embedding-defaults.py <源码根目录>            # 打补丁
+    python3 patch-embedding-defaults.py <源码根目录>            # 打补丁（幂等）
     python3 patch-embedding-defaults.py <源码根目录> --check    # 只校验，不改文件
 """
 
@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 RULES = [
+    # 主知识库：模型 / 语义空间签名 / 维度
     (
         "KnowledgeBaseManager.js",
         "process.env.WhitelistEmbeddingModel || 'google/gemini-embedding-001'",
@@ -28,11 +29,19 @@ RULES = [
         "parseInt(process.env.VECTORDB_DIMENSION) || 3072",
         "parseInt(process.env.VECTORDB_DIMENSION) || 1024",
     ),
+    # 嵌入请求：候选模型为空时的兜底（实际发请求用的就是这里）
+    (
+        "EmbeddingUtils.js",
+        "return candidates.length > 0 ? candidates : ['google/gemini-embedding-001'];",
+        "return candidates.length > 0 ? candidates : ['bge-m3'];",
+    ),
+    # 是否发送 dimensions 参数
     (
         "EmbeddingUtils.js",
         "process.env.EMBEDDING_SEND_DIMENSIONS || 'true'",
         "process.env.EMBEDDING_SEND_DIMENSIONS || 'false'",
     ),
+    # 冷知识库
     (
         "TDBKnowledge.js",
         "process.env.TDB_KNOWLEDGE_MODEL || process.env.WhitelistEmbeddingModel || 'google/gemini-embedding-001'",
@@ -43,7 +52,20 @@ RULES = [
         "process.env.VECTORDB_DIMENSION, 10) || 3072",
         "process.env.VECTORDB_DIMENSION, 10) || 1024",
     ),
+    # 独立脚本
+    (
+        "scripts/diary-semantic-classifier.js",
+        "process.env.WhitelistEmbeddingModel || 'google/gemini-embedding-001'",
+        "process.env.WhitelistEmbeddingModel || 'bge-m3'",
+    ),
+    (
+        "scripts/musicdiary-vector-bundle.js",
+        "env.WhitelistEmbeddingModel || 'google/gemini-embedding-001'",
+        "env.WhitelistEmbeddingModel || 'bge-m3'",
+    ),
 ]
+
+OPTIONAL_FILES = {"scripts/diary-semantic-classifier.js", "scripts/musicdiary-vector-bundle.js"}
 
 
 def main() -> int:
@@ -52,9 +74,14 @@ def main() -> int:
     root = Path(args[0] if args else ".").resolve()
 
     failed = []
+    skipped = 0
+
     for rel, old, new in RULES:
         path = root / rel
         if not path.exists():
+            if rel in OPTIONAL_FILES:
+                print(f"[skip] {rel}: 文件不存在（可选）")
+                continue
             failed.append(f"{rel}: 文件不存在")
             continue
 
@@ -63,6 +90,12 @@ def main() -> int:
         if check_only:
             if new not in text:
                 failed.append(f"{rel}: 未找到目标默认值 -> {new}")
+            continue
+
+        # 幂等：已经是目标值就跳过
+        if new in text and old not in text:
+            print(f"[skip] {rel}: 已是目标值")
+            skipped += 1
             continue
 
         hits = text.count(old)
@@ -79,7 +112,10 @@ def main() -> int:
             print("  - " + item)
         return 1
 
-    print("\n[ok] 校验通过" if check_only else "\n[ok] 嵌入默认值补丁完成")
+    if check_only:
+        print("\n[ok] 校验通过")
+    else:
+        print(f"\n[ok] 嵌入默认值补丁完成（跳过 {skipped} 处已生效项）")
     return 0
 
 
