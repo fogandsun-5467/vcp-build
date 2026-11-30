@@ -18,12 +18,16 @@ import pathlib
 INJECT_MARK = "# >>> 基线原生模块注入（J3160 适配） >>>"
 INJECT = """
 # >>> 基线原生模块注入（J3160 适配） >>>
-# 两个 .node 由 vcp-build 的 native-baseline job 用基线指令集重编，覆盖 npm 预编译产物
+# .node 由 vcp-build 的 native-baseline job 用基线指令集重编，覆盖 npm 预编译产物
+# 注意：插件目录（如 Plugin/VCPClawMail）可能自带一份 npm 官方 canvas（带 AVX），
+# 它不被顶层 node_modules 覆盖，会在插件加载时直接 SIGILL，这里一并替换。
 COPY baseline/ /tmp/baseline/
 RUN set -e && \\
     node -e "const v=require('/usr/src/app/node_modules/@napi-rs/canvas/package.json').version; if(v!=='0.1.80'){console.error('canvas 版本不是 0.1.80，实际 '+v);process.exit(1)}" && \\
     cp /tmp/baseline/skia.linux-x64-musl.node ./node_modules/@napi-rs/canvas-linux-x64-musl/skia.linux-x64-musl.node && \\
     cp /tmp/baseline/triviumdb.linux-x64-musl.node ./node_modules/triviumdb/triviumdb.linux-x64-musl.node && \\
+    find /usr/src/app -path "*/@napi-rs/canvas-linux-x64-musl/skia.linux-x64-musl.node" -not -path "/usr/src/app/node_modules/*" > /tmp/nested_canvas.txt && \\
+    while read -r f; do cp /tmp/baseline/skia.linux-x64-musl.node "$f"; echo "[baseline] 替换插件内嵌 canvas: $f"; done < /tmp/nested_canvas.txt && \\
     rm -rf /tmp/baseline
 # <<< 基线原生模块注入 <<<
 """
