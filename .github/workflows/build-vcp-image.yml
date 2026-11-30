@@ -414,25 +414,8 @@ jobs:
 
       - name: 修复 tdb-migrator 的 musl 编译（新源码新增的路径）
         run: |
-          set -e
-          # 最新上游新增 npm run build:tdb-migrator：容器内现场 clone
-          # Astrmira/TriviumDB@9ff59031 用 musl 编译。那份源码没打 statx ABI 补丁，
-          # 报 libc::STATX_DIOALIGN / STATX_BASIC_STATS / XFS_SUPER_MAGIC not found (E0425)。
-          # 让它在 clone 后、cargo build 前调用仓库已有的 musl 补丁脚本（与 Job2 同一份）。
           cp scripts/patch-triviumdb-musl.py src/scripts/patch-triviumdb-musl.py
-          python3 - <<'PYEOF'
-import pathlib
-p = pathlib.Path('src/scripts/build-tdb-migrator.js')
-s = p.read_text()
-needle = "        call('git', ['checkout', '--detach', commit]);"
-if needle not in s:
-    raise SystemExit('[FATAL] 未找到 checkout 锚点')
-add = needle + "\n        call('python3', [path.join(__dirname, 'patch-triviumdb-musl.py'), temp]);"
-s = s.replace(needle, add, 1)
-p.write_text(s)
-print('[ok] build-tdb-migrator.js 已在 clone 后打 musl 补丁')
-PYEOF
-          echo '--- 注入结果 ---'
+          python3 scripts/patch-migrator-build.py src/scripts/build-tdb-migrator.js
           grep -n 'patch-triviumdb-musl' src/scripts/build-tdb-migrator.js
 
       - name: 构建镜像
