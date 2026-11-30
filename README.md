@@ -19,6 +19,9 @@ VCPToolBox 镜像构建流水线（面向 NAS / 老 CPU，无 AVX）。
 | `EmbeddingUtils.js` | `EMBEDDING_SEND_DIMENSIONS=false` |
 | `TDBKnowledge.js` | `model=bge-m3`、`dimension=1024` |
 
+冷知识库（TriviumDB）默认开启：构建期把 `TDB_KNOWLEDGE_ENABLED` 的 fallback 改为 `true`，
+需要关闭时在 `config.env` 写 `TDB_KNOWLEDGE_ENABLED=false` 即可。
+
 三条硬规则：
 
 1. **只改 fallback，不写死**。`config.env` 或容器 `ENV` 提供同名变量时仍然优先。

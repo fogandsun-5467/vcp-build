@@ -52,6 +52,12 @@ RULES = [
         "process.env.VECTORDB_DIMENSION, 10) || 3072",
         "process.env.VECTORDB_DIMENSION, 10) || 1024",
     ),
+    # 冷知识库默认开启（仍可用 TDB_KNOWLEDGE_ENABLED=false 关闭）
+    (
+        "TDBKnowledge.js",
+        "process.env.TDB_KNOWLEDGE_ENABLED || 'false'",
+        "process.env.TDB_KNOWLEDGE_ENABLED || 'true'",
+    ),
     # 独立脚本
     (
         "scripts/diary-semantic-classifier.js",
