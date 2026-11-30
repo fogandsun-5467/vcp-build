@@ -10,6 +10,8 @@
    官方依据：docs/API_ROUTES.md §9.1 标准错误格式 {error,message,details}，
    §9.2 规定 400 为请求格式错误。
 
+实现说明：按字节替换，只改动锚点所在片段，文件其余字节（含 CRLF/混合换行）原样保留。
+
 用法：
     python3 patch-known-defects.py <源码根目录>            # 打补丁（幂等）
     python3 patch-known-defects.py <源码根目录> --check    # 只校验
@@ -18,7 +20,6 @@
 import sys
 from pathlib import Path
 
-# (文件, 原文, 替换文, 说明)
 REPLACEMENTS = [
     (
         "routes/admin/rag.js",
@@ -34,7 +35,6 @@ REPLACEMENTS = [
     ),
 ]
 
-# (文件, 锚点, 插入内容, 说明) —— 插在锚点之前
 INSERTIONS = [
     (
         "server.js",
@@ -75,6 +75,11 @@ app.use((err, req, res, next) => {
 ]
 
 
+def variants(text: str):
+    """同一段文本的 LF / CRLF 两种字节形态。"""
+    return text.encode("utf-8"), text.replace("\n", "\r\n").encode("utf-8")
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     check_only = "--check" in sys.argv
@@ -88,24 +93,31 @@ def main() -> int:
         if not path.exists():
             failed.append(f"{rel}: 文件不存在")
             continue
-        text = path.read_text(encoding="utf-8")
+
+        raw = path.read_bytes()
 
         if check_only:
-            if new not in text:
+            if not any(v in raw for v in variants(new)):
                 failed.append(f"{rel}: 未生效 -> {label}")
             continue
 
-        if new in text and old not in text:
+        if any(v in raw for v in variants(new)) and not any(v in raw for v in variants(old)):
             print(f"[skip] {rel}: {label}（已生效）")
             skipped += 1
             continue
 
-        hits = text.count(old)
-        if hits != 1:
-            failed.append(f"{rel}: 锚点命中 {hits} 次（应为 1）-> {label}")
+        hit = None
+        for old_v, new_v in zip(variants(old), variants(new)):
+            if raw.count(old_v) == 1:
+                hit = (old_v, new_v)
+                break
+
+        if not hit:
+            counts = [raw.count(v) for v in variants(old)]
+            failed.append(f"{rel}: 锚点命中 {counts} 次（LF/CRLF，应为 1）-> {label}")
             continue
 
-        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+        path.write_bytes(raw.replace(hit[0], hit[1], 1))
         print(f"[ok] {rel}: {label}")
 
     for rel, anchor, block, label in INSERTIONS:
@@ -113,25 +125,32 @@ def main() -> int:
         if not path.exists():
             failed.append(f"{rel}: 文件不存在")
             continue
-        text = path.read_text(encoding="utf-8")
+
+        raw = path.read_bytes()
 
         if check_only:
-            if block.strip() not in text:
+            if not any(v in raw for v in variants(block)):
                 failed.append(f"{rel}: 未生效 -> {label}")
             continue
 
-        if block.strip() in text:
+        if any(v in raw for v in variants(block)):
             print(f"[skip] {rel}: {label}（已生效）")
             skipped += 1
             continue
 
-        hits = text.count(anchor)
-        if hits != 1:
-            failed.append(f"{rel}: 锚点命中 {hits} 次（应为 1）-> {label}")
-            continue
+        applied = False
+        # 插入块跟随文件自身的换行风格，避免 CRLF 文件里混入 LF 行
+        block_v = variants(block)[1 if raw.count(b"\r\n") > 0 else 0]
+        for anchor_v in variants(anchor):
+            if raw.count(anchor_v) == 1:
+                path.write_bytes(raw.replace(anchor_v, block_v + anchor_v, 1))
+                print(f"[ok] {rel}: {label}")
+                applied = True
+                break
 
-        path.write_text(text.replace(anchor, block + anchor, 1), encoding="utf-8")
-        print(f"[ok] {rel}: {label}")
+        if not applied:
+            counts = [raw.count(v) for v in variants(anchor)]
+            failed.append(f"{rel}: 锚点命中 {counts} 次（LF/CRLF，应为 1）-> {label}")
 
     if failed:
         print("\n[FAIL] 补丁未完成：")
