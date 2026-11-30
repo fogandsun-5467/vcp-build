@@ -100,31 +100,36 @@ REPLACEMENTS = [
 
 def main() -> int:
     root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
-    target = root / "src" / "storage" / "quiver_io" / "alignment.rs"
-    if not target.exists():
-        print(f"[FATAL] 找不到 {target}")
-        return 1
-
-    text = target.read_text(encoding="utf-8")
-
-    if MARK in text:
-        print("[skip] 补丁已存在")
-        return 0
-
-    if ANCHOR not in text:
-        print("[FATAL] 找不到锚点 use std::{fs::File, io};")
-        return 1
-
-    text = text.replace(ANCHOR, ANCHOR + "\n" + SHIM.strip("\n") + "\n", 1)
-
-    for old, new in REPLACEMENTS:
-        if old not in text:
-            print(f"[warn] 未出现 {old}（可能已被替换）")
+    # 仓库里可能有多份 alignment.rs：主库 + migration-source crate。
+    # build:tdb-migrator 编译的是 crates/triviumdb-migrate/source 那份，两份都要打。
+    candidates = [
+        root / "src" / "storage" / "quiver_io" / "alignment.rs",
+        root / "crates" / "triviumdb-migrate" / "source" / "src" / "storage" / "quiver_io" / "alignment.rs",
+    ]
+    patched = 0
+    for target in candidates:
+        if not target.exists():
+            print(f"[skip] 不存在 {target}")
             continue
-        text = text.replace(old, new)
-
-    target.write_text(text, encoding="utf-8")
-    print("[ok] 已写入 musl statx ABI 补丁")
+        text = target.read_text(encoding="utf-8")
+        if MARK in text:
+            print(f"[skip] 已打过补丁 {target}")
+            continue
+        if ANCHOR not in text:
+            print(f"[FATAL] 找不到锚点 {target}")
+            return 1
+        text = text.replace(ANCHOR, ANCHOR + "\n" + SHIM.strip("\n") + "\n", 1)
+        for old, new in REPLACEMENTS:
+            if old not in text:
+                print(f"[warn] {target} 未出现 {old}")
+                continue
+            text = text.replace(old, new)
+        target.write_text(text, encoding="utf-8")
+        print(f"[ok] 已写入 musl statx ABI 补丁: {target}")
+        patched += 1
+    if patched == 0:
+        print("[FATAL] 没有任何文件被补丁")
+        return 1
     return 0
 
 
