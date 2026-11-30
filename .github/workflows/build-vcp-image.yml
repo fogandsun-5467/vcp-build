@@ -412,6 +412,15 @@ jobs:
           echo '--- 关键片段 ---'
           grep -n 'baseline\|ToolConfigs\|TVStxt' src/Dockerfile
 
+      # 只改“环境变量缺省时的 fallback”，config.env / 容器 ENV 仍可覆盖。
+      # 目标：镜像不带任何配置时，默认 bge-m3 / 1024 维 / 不发送 dimensions。
+      - name: 注入嵌入默认值（bge-m3 / 1024 / 不发送 dimensions）
+        run: |
+          python3 scripts/patch-embedding-defaults.py src
+          echo '--- 校验 ---'
+          grep -n "VECTORDB_DIMENSION) || 1024" src/KnowledgeBaseManager.js
+          grep -n "EMBEDDING_SEND_DIMENSIONS || 'false'" src/EmbeddingUtils.js
+
       - name: 修复 tdb-migrator 的 musl 编译（新源码新增的路径）
         run: |
           cp scripts/patch-triviumdb-musl.py src/scripts/patch-triviumdb-musl.py
@@ -436,6 +445,10 @@ jobs:
             node -e "require(\"/usr/src/app/node_modules/@napi-rs/canvas\");console.log(\"canvas OK\")"
             node -e "const t=require(\"/usr/src/app/node_modules/triviumdb\");console.log(\"triviumdb OK keys=\"+Object.keys(t).length)"
             node -e "require(\"/usr/src/app/rust-vexus-lite\");console.log(\"rust-vexus-lite OK\")"
+            grep -q "VECTORDB_DIMENSION) || 1024" /usr/src/app/KnowledgeBaseManager.js || { echo "FAIL: 维度默认值未生效"; exit 1; }
+            grep -qE "EMBEDDING_SEND_DIMENSIONS \|\| .false." /usr/src/app/EmbeddingUtils.js || { echo "FAIL: dimensions 默认值未生效"; exit 1; }
+            ! env | grep -q VECTORDB_DIMENSION || { echo "FAIL: 维度被烘成 ENV，config.env 将失效"; exit 1; }
+            echo "embedding defaults OK"
           '
 
       - name: 指令集体检（记录，不阻断；真正的门禁在 NAS 实机）
