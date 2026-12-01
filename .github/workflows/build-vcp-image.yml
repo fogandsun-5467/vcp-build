@@ -370,12 +370,16 @@ jobs:
           file /tmp/baseline/*.node || true
 
       - name: 拉取 fork 源码（固定 commit）
+        id: source
         run: |
           git init src && cd src
           git remote add origin https://github.com/fogandsun-5467/VCPToolBox.git
           git fetch --depth 1 origin "${{ inputs.upstream_ref }}"
           git checkout FETCH_HEAD
-          echo "HEAD = $(git rev-parse HEAD)"
+          resolved_sha="$(git rev-parse HEAD)"
+          echo "HEAD = $resolved_sha"
+          echo "sha=$resolved_sha" >> "$GITHUB_OUTPUT"
+          test -n "$resolved_sha"
 
       - name: 放入基线产物
         run: |
@@ -471,8 +475,12 @@ jobs:
             echo "embedding defaults OK"
             echo "known defects patched OK"
           '
-          test "$(docker inspect vcp:${{ inputs.image_tag }} --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "${{ steps.source.outputs.sha }}"
-          test "$(docker inspect vcp:${{ inputs.image_tag }} --format '{{ index .Config.Labels "cc.vcp.build.revision" }}')" = "${{ github.sha }}"
+          upstream_label="$(docker inspect vcp:${{ inputs.image_tag }} --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
+          build_label="$(docker inspect vcp:${{ inputs.image_tag }} --format '{{ index .Config.Labels "cc.vcp.build.revision" }}')"
+          test -n "$upstream_label"
+          test "$upstream_label" = "${{ steps.source.outputs.sha }}"
+          test -n "$build_label"
+          test "$build_label" = "${{ github.sha }}"
           echo "OCI 上游与构建修订标签校验通过"
 
       - name: 指令集体检（记录，不阻断；真正的门禁在 NAS 实机）
